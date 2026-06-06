@@ -1,11 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import {
-  currentWeek,
-  DAY_LABELS,
-  DAYS,
-} from "@/lib/data";
+import { DAY_LABELS, DAYS } from "@/lib/data";
+import { unavailableItemsInOpenOrders } from "@/lib/analytics";
 import {
   countOrdersByStatus,
   dailyLaborCost,
@@ -16,8 +13,12 @@ import {
   staffScheduledCount,
   weeklyLaborCost,
 } from "@/lib/utils";
-import { useMise } from "@/context/MiseContext";
-import { getLowStockItems, getPendingSupplierOrders } from "@/lib/inventory";
+import { ordersForDate, ordersForWeek } from "@/lib/orders";
+import { useMise, type Order } from "@/context/MiseContext";
+import {
+  getLowStockItems,
+  getPendingSupplierOrders,
+} from "@/lib/inventory";
 import { cardClass, pageContainerClass, sectionTitleClass } from "@/components/ui";
 
 type Alert = {
@@ -28,55 +29,78 @@ type Alert = {
 };
 
 export default function DashboardPage() {
-  const { staff, shifts, orders, inventory, supplierOrders } = useMise();
+  const {
+    staff,
+    shifts,
+    orders,
+    menuItems,
+    inventory,
+    menuRecipes,
+    supplierOrders,
+    supplierDraft,
+    weekInfo,
+  } = useMise();
 
-  const closedRevenue = revenueByStatus(orders, ["closed"]);
-  const openRevenue = revenueByStatus(orders, ["open"]);
-  const totalRevenue = closedRevenue + openRevenue;
-  const openOrderCount = countOrdersByStatus(orders, "open");
+  const todayOrders = ordersForDate(orders, weekInfo.todayISO);
+  const weekOrders = ordersForWeek(orders, weekInfo.dates);
+
+  const closedRevenue = revenueByStatus(todayOrders, ["closed"]);
+  const openRevenue = revenueByStatus(todayOrders, ["open"]);
+  const openOrderCount = countOrdersByStatus(todayOrders, "open");
   const weeklyLabor = weeklyLaborCost(shifts, staff);
-  const todayLabor = dailyLaborCost(shifts, staff, currentWeek.today);
-  const projectedWeeklyRevenue = totalRevenue * 7;
-  const laborPct = laborPercent(weeklyLabor, projectedWeeklyRevenue);
-  const staffToday = staffScheduledCount(shifts, currentWeek.today);
+  const todayLabor = dailyLaborCost(shifts, staff, weekInfo.today);
+  const weekRevenue = revenueByStatus(weekOrders, ["closed", "open"]);
+  const laborPct = laborPercent(weeklyLabor, weekRevenue);
+  const staffToday = staffScheduledCount(shifts, weekInfo.today);
 
   const managerGapDays = getDaysWithoutRole(shifts, staff, "Manager", DAYS);
+  const conflictItems = unavailableItemsInOpenOrders(todayOrders, menuItems);
+  const lowStock = getLowStockItems(inventory);
+  const pendingSupplierOrders = getPendingSupplierOrders(supplierOrders);
+
   const alerts: Alert[] = [];
 
   if (laborPct > 32) {
     alerts.push({
       id: "labor-high",
-      message: `Labor is ${laborPct.toFixed(0)}% of revenue this week — above the 32% target`,
-      href: "/labor",
+      message: `Labor is ${laborPct.toFixed(0)}% of this week's revenue — above the 32% target`,
+      href: "/team/labor",
       severity: "warning",
     });
   }
 
-  if (openOrderCount >= 4) {
+  if (openOrderCount >= 1) {
     alerts.push({
       id: "open-orders",
-      message: `${openOrderCount} open checks need to be closed`,
+      message: `${openOrderCount} open check${openOrderCount > 1 ? "s" : ""} on the floor`,
       href: "/orders",
+      severity: openOrderCount >= 4 ? "warning" : "info",
+    });
+  }
+
+  if (conflictItems.length > 0) {
+    alerts.push({
+      id: "menu-conflicts",
+      message: `${conflictItems[0].name} is 86'd but on ${conflictItems[0].orderCount} open check${conflictItems[0].orderCount > 1 ? "s" : ""}`,
+      href: "/menu",
       severity: "warning",
     });
   }
 
-  const lowStock = getLowStockItems(inventory);
   if (lowStock.length > 0) {
     alerts.push({
       id: "low-inventory",
-      message: `${lowStock.length} inventory item${lowStock.length > 1 ? "s" : ""} low or out of stock`,
+      message: `${lowStock.length} item${lowStock.length > 1 ? "s" : ""} low or out of stock${supplierDraft.length > 0 ? ` · ${supplierDraft.length} in order form` : ""}`,
       href: "/inventory",
       severity: "warning",
     });
   }
 
-  const pendingSupplierOrders = getPendingSupplierOrders(supplierOrders);
   if (pendingSupplierOrders.length > 0) {
     alerts.push({
       id: "pending-supplier-orders",
       message: `${pendingSupplierOrders.length} supplier order${pendingSupplierOrders.length > 1 ? "s" : ""} awaiting delivery`,
-      href: "/inventory",
+      href: "/inventory/orders",
       severity: "info",
     });
   }
@@ -85,7 +109,7 @@ export default function DashboardPage() {
     alerts.push({
       id: `no-manager-${day}`,
       message: `No manager scheduled on ${DAY_LABELS[day as keyof typeof DAY_LABELS]}`,
-      href: "/roster",
+      href: "/team/roster",
       severity: "info",
     });
   });
@@ -97,32 +121,32 @@ export default function DashboardPage() {
       sub: `${formatCurrency(openRevenue)} in open checks`,
     },
     {
-      label: "Open orders",
+      label: "Open checks",
       value: String(openOrderCount),
-      sub: "Awaiting close",
+      sub: "On the floor today",
     },
     {
       label: "Weekly labor",
       value: formatCurrency(weeklyLabor),
-      sub: `${formatCurrency(todayLabor)} today · ${laborPct.toFixed(0)}% projected`,
+      sub: `${formatCurrency(todayLabor)} today · ${laborPct.toFixed(0)}% of week revenue`,
     },
     {
       label: "Staff on today",
       value: String(staffToday),
-      sub: `Scheduled for ${currentWeek.todayLabel.split(",")[0]}`,
+      sub: weekInfo.todayLabel.split(",")[0],
     },
   ];
 
-  const openOrders = orders
-    .filter((o) => o.status === "open")
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const openChecks = todayOrders
+    .filter((o: Order) => o.status === "open")
+    .sort((a: Order, b: Order) => a.createdAt.localeCompare(b.createdAt));
 
   return (
     <div className={pageContainerClass}>
       <div className="mb-8">
         <h1 className="text-2xl font-semibold text-gray-900">Dashboard</h1>
         <p className="mt-1 text-sm text-gray-600">
-          Overview for {currentWeek.todayLabel} at Bistro Moderne
+          Overview for {weekInfo.todayLabel} at Bistro Moderne
         </p>
       </div>
 
@@ -140,7 +164,7 @@ export default function DashboardPage() {
 
       {alerts.length > 0 && (
         <div className={`${cardClass} mb-8`}>
-          <h2 className={`${sectionTitleClass} mb-4`}>Alerts</h2>
+          <h2 className={`${sectionTitleClass} mb-4`}>Needs attention</h2>
           <ul className="space-y-3">
             {alerts.map((alert) => (
               <li key={alert.id}>
@@ -184,28 +208,30 @@ export default function DashboardPage() {
               View all
             </Link>
           </div>
-          {openOrders.length === 0 ? (
+          {openChecks.length === 0 ? (
             <p className="text-sm text-gray-500">
               No open checks — you&apos;re caught up.
             </p>
           ) : (
             <ul className="divide-y divide-gray-100">
-              {openOrders.map((order) => (
-                <li
-                  key={order.id}
-                  className="flex items-center justify-between py-3 text-sm"
-                >
-                  <div>
+              {openChecks.map((order: Order) => (
+                <li key={order.id}>
+                  <Link
+                    href={`/orders/${order.id}`}
+                    className="flex items-center justify-between py-3 text-sm hover:bg-gray-50"
+                  >
+                    <div>
+                      <span className="font-medium text-gray-900">
+                        Table {order.tableNumber}
+                      </span>
+                      <span className="ml-2 text-gray-500">
+                        {order.items.length} items · {order.createdAt}
+                      </span>
+                    </div>
                     <span className="font-medium text-gray-900">
-                      Table {order.tableNumber}
+                      {formatCurrency(order.subtotal)}
                     </span>
-                    <span className="ml-2 text-gray-500">
-                      {order.items.length} items · {order.createdAt}
-                    </span>
-                  </div>
-                  <span className="font-medium text-gray-900">
-                    {formatCurrency(order.subtotal)}
-                  </span>
+                  </Link>
                 </li>
               ))}
             </ul>
@@ -216,14 +242,15 @@ export default function DashboardPage() {
           <h2 className={`${sectionTitleClass} mb-4`}>Quick actions</h2>
           <div className="grid gap-3 sm:grid-cols-2">
             {[
-              { href: "/roster", label: "Edit roster", desc: "Manage this week's shifts" },
-              { href: "/labor", label: "Review labor", desc: "Check costs vs. target" },
+              { href: "/orders", label: "Open new check", desc: "Start a guest check" },
+              { href: "/team/roster", label: "Edit roster", desc: "Manage this week's shifts" },
+              { href: "/team/labor", label: "Review labor", desc: "Check costs vs. target" },
               { href: "/menu", label: "Update menu", desc: "Toggle availability" },
-              { href: "/inventory", label: "Check inventory", desc: "Supplier orders and stock levels" },
-              { href: "/orders", label: "Close checks", desc: "Process open guest checks" },
+              { href: "/menu/items", label: "Edit menu items", desc: "Prices, recipes, categories" },
+              { href: "/inventory/reorder", label: "Check inventory", desc: "Supplier orders and stock" },
             ].map((action) => (
               <Link
-                key={action.href}
+                key={action.label}
                 href={action.href}
                 className="rounded-md border border-gray-200 px-4 py-3 transition-colors hover:border-blue-200 hover:bg-blue-50"
               >

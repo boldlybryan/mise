@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { currentUser, currentWeek } from "@/lib/data";
+import { currentUser } from "@/lib/data";
+import { useMise } from "@/context/MiseContext";
 
 export default function Header() {
+  const { weekInfo, changeWeekOffset } = useMise();
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
@@ -13,6 +15,7 @@ export default function Header() {
         <div className="flex items-center gap-2 text-sm text-gray-600">
           <button
             type="button"
+            onClick={() => changeWeekOffset(-1)}
             className="rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
             aria-label="Previous week"
           >
@@ -20,9 +23,10 @@ export default function Header() {
               <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
             </svg>
           </button>
-          <span className="font-medium text-gray-900">{currentWeek.label}</span>
+          <span className="font-medium text-gray-900">{weekInfo.label}</span>
           <button
             type="button"
+            onClick={() => changeWeekOffset(1)}
             className="rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
             aria-label="Next week"
           >
@@ -30,10 +34,19 @@ export default function Header() {
               <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
             </svg>
           </button>
+          {weekInfo.weekOffset !== 0 && (
+            <button
+              type="button"
+              onClick={() => changeWeekOffset(-weekInfo.weekOffset)}
+              className="ml-1 text-xs font-medium text-blue-600 hover:text-blue-800"
+            >
+              Back to current week
+            </button>
+          )}
         </div>
         <span className="hidden text-sm text-gray-400 sm:inline">|</span>
         <span className="hidden text-sm text-gray-600 sm:inline">
-          Today: {currentWeek.todayLabel}
+          Today: {weekInfo.todayLabel}
         </span>
       </div>
 
