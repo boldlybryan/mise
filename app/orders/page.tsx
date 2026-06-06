@@ -6,6 +6,10 @@ import {
   ordersByHour,
   uniqueTableCount,
 } from "@/lib/analytics";
+import {
+  calculateOrderUsage,
+  formatQuantity,
+} from "@/lib/inventory";
 import { formatCurrency } from "@/lib/utils";
 import { downloadCsv } from "@/lib/export";
 import { useMise, type Order } from "@/context/MiseContext";
@@ -44,7 +48,7 @@ function StatusBadge({ status }: { status: Order["status"] }) {
 }
 
 export default function OrdersPage() {
-  const { orders, menuItems, closeOrder, voidOrder, refundOrder } = useMise();
+  const { orders, menuItems, inventory, menuRecipes, closeOrder, voidOrder, refundOrder } = useMise();
   const { showToast } = useToast();
   const [selectedId, setSelectedId] = useState<string | null>(
     orders[0]?.id ?? null
@@ -87,19 +91,19 @@ export default function OrdersPage() {
     if (!selected) return;
     voidOrder(selected.id);
     setConfirmAction(null);
-    showToast("Order voided");
+    showToast("Check voided");
   };
 
   const handleRefund = () => {
     if (!selected) return;
     refundOrder(selected.id);
     setConfirmAction(null);
-    showToast("Order refunded");
+    showToast("Check refunded");
   };
 
   const handleClose = (id: string) => {
     closeOrder(id);
-    showToast("Order closed");
+    showToast("Check closed");
   };
 
   const handleExport = () => {
@@ -112,16 +116,19 @@ export default function OrdersPage() {
       o.createdAt,
     ]);
     downloadCsv("orders.csv", headers, rows);
-    showToast("Orders exported");
+    showToast("Checks exported");
   };
 
   return (
     <div className={pageContainerClass}>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className={pageTitleClass}>Today&apos;s Orders</h1>
+          <h1 className={pageTitleClass}>Guest checks</h1>
           <p className="mt-1 text-sm text-gray-600">
-            {totalOrders} checks · {activeTables} active tables
+            Dine-in checks from the floor — not supplier inventory orders
+          </p>
+          <p className="mt-1 text-sm text-gray-500">
+            {totalOrders} checks today · {activeTables} active tables
           </p>
         </div>
         <button type="button" onClick={handleExport} className={btnSecondary}>
@@ -153,7 +160,7 @@ export default function OrdersPage() {
       </div>
 
       <div className={`${cardClass} mb-6`}>
-        <h2 className={`${sectionTitleClass} mb-4`}>Orders by hour</h2>
+        <h2 className={`${sectionTitleClass} mb-4`}>Checks by hour</h2>
         <div className="flex items-end justify-between gap-2">
           {hourData.map(({ hour, label, count }) => (
             <div key={hour} className="flex flex-1 flex-col items-center">
@@ -199,7 +206,7 @@ export default function OrdersPage() {
         <div className={`${cardClass} overflow-x-auto p-0`}>
           {filteredOrders.length === 0 ? (
             <div className="p-8 text-center text-gray-500">
-              No orders match your filters.
+              No checks match your filters.
             </div>
           ) : (
             <table className={tableClass}>
@@ -288,20 +295,41 @@ export default function OrdersPage() {
             </div>
 
             {selected.status === "open" && (
+              <div className="mb-6 rounded-md bg-gray-50 px-4 py-3 text-sm">
+                <div className="font-medium text-gray-700">
+                  Inventory impact on close
+                </div>
+                <ul className="mt-2 space-y-1 text-gray-600">
+                  {Array.from(calculateOrderUsage(selected, menuRecipes).entries()).map(
+                    ([invId, qty]) => {
+                      const inv = inventory.find((i) => i.id === invId);
+                      if (!inv) return null;
+                      return (
+                        <li key={invId}>
+                          −{formatQuantity(qty)} {inv.unit} {inv.name}
+                        </li>
+                      );
+                    }
+                  )}
+                </ul>
+              </div>
+            )}
+
+            {selected.status === "open" && (
               <div className="flex gap-3">
                 <button
                   type="button"
                   onClick={() => handleClose(selected.id)}
                   className={btnPrimary}
                 >
-                  Close Order
+                  Close check
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmAction("void")}
                   className={btnDanger}
                 >
-                  Void Order
+                  Void check
                 </button>
               </div>
             )}
@@ -319,7 +347,7 @@ export default function OrdersPage() {
             {(selected.status === "voided" ||
               selected.status === "refunded") && (
               <p className="rounded-md bg-gray-50 px-4 py-3 text-sm text-gray-600">
-                This order is {selected.status} and cannot be modified.
+                This check is {selected.status} and cannot be modified.
               </p>
             )}
           </div>
@@ -328,8 +356,8 @@ export default function OrdersPage() {
             className={`${cardClass} flex items-center justify-center text-gray-500`}
           >
             {filteredOrders.length === 0
-              ? "Adjust filters to find orders"
-              : "Select an order to view details"}
+              ? "Adjust filters to find checks"
+              : "Select a check to view details"}
           </div>
         )}
       </div>
@@ -337,10 +365,10 @@ export default function OrdersPage() {
       <Modal
         open={confirmAction === "void"}
         onClose={() => setConfirmAction(null)}
-        title="Void Order"
+        title="Void check"
       >
         <p className="mb-4 text-sm text-gray-600">
-          Are you sure you want to void this order? This action cannot be undone.
+          Are you sure you want to void this check? This action cannot be undone.
         </p>
         <div className="flex gap-3">
           <button type="button" onClick={handleVoid} className={btnDanger}>
@@ -359,10 +387,10 @@ export default function OrdersPage() {
       <Modal
         open={confirmAction === "refund"}
         onClose={() => setConfirmAction(null)}
-        title="Refund Order"
+        title="Refund check"
       >
         <p className="mb-4 text-sm text-gray-600">
-          Are you sure you want to refund this order?
+          Are you sure you want to refund this check?
         </p>
         <div className="flex gap-3">
           <button type="button" onClick={handleRefund} className={btnPrimary}>

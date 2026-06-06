@@ -17,6 +17,7 @@ import {
   weeklyLaborCost,
 } from "@/lib/utils";
 import { useMise } from "@/context/MiseContext";
+import { getLowStockItems, getPendingSupplierOrders } from "@/lib/inventory";
 import { cardClass, pageContainerClass, sectionTitleClass } from "@/components/ui";
 
 type Alert = {
@@ -27,7 +28,7 @@ type Alert = {
 };
 
 export default function DashboardPage() {
-  const { staff, shifts, orders } = useMise();
+  const { staff, shifts, orders, inventory, supplierOrders } = useMise();
 
   const closedRevenue = revenueByStatus(orders, ["closed"]);
   const openRevenue = revenueByStatus(orders, ["open"]);
@@ -57,6 +58,26 @@ export default function DashboardPage() {
       message: `${openOrderCount} open checks need to be closed`,
       href: "/orders",
       severity: "warning",
+    });
+  }
+
+  const lowStock = getLowStockItems(inventory);
+  if (lowStock.length > 0) {
+    alerts.push({
+      id: "low-inventory",
+      message: `${lowStock.length} inventory item${lowStock.length > 1 ? "s" : ""} low or out of stock`,
+      href: "/inventory",
+      severity: "warning",
+    });
+  }
+
+  const pendingSupplierOrders = getPendingSupplierOrders(supplierOrders);
+  if (pendingSupplierOrders.length > 0) {
+    alerts.push({
+      id: "pending-supplier-orders",
+      message: `${pendingSupplierOrders.length} supplier order${pendingSupplierOrders.length > 1 ? "s" : ""} awaiting delivery`,
+      href: "/inventory",
+      severity: "info",
     });
   }
 
@@ -198,7 +219,8 @@ export default function DashboardPage() {
               { href: "/roster", label: "Edit roster", desc: "Manage this week's shifts" },
               { href: "/labor", label: "Review labor", desc: "Check costs vs. target" },
               { href: "/menu", label: "Update menu", desc: "Toggle availability" },
-              { href: "/orders", label: "Close checks", desc: "Process open orders" },
+              { href: "/inventory", label: "Check inventory", desc: "Supplier orders and stock levels" },
+              { href: "/orders", label: "Close checks", desc: "Process open guest checks" },
             ].map((action) => (
               <Link
                 key={action.href}

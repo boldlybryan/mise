@@ -1,11 +1,16 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CATEGORIES } from "@/lib/data";
+import { CATEGORIES, INVENTORY_UNITS } from "@/lib/data";
 import { unavailableItemsInOpenOrders } from "@/lib/analytics";
+import {
+  formatRecipeLabel,
+  getInventoryStatus,
+  getRecipesForMenuItem,
+} from "@/lib/inventory";
 import { formatCurrency } from "@/lib/utils";
 import { downloadCsv } from "@/lib/export";
-import { useMise, type MenuItem } from "@/context/MiseContext";
+import { useMise, type MenuItem, type MenuRecipe } from "@/context/MiseContext";
 import { useToast } from "@/context/ToastContext";
 import Modal from "@/components/Modal";
 import {
@@ -28,6 +33,8 @@ type FormState = {
   price: string;
   description: string;
   available: boolean;
+  ingredientId: string;
+  ingredientQty: string;
 };
 
 const emptyForm = (): FormState => ({
@@ -36,27 +43,61 @@ const emptyForm = (): FormState => ({
   price: "",
   description: "",
   available: true,
+  ingredientId: "",
+  ingredientQty: "",
+});
+
+type NewIngredientState = {
+  name: string;
+  unit: string;
+  quantityOnHand: string;
+  reorderPoint: string;
+  supplier: string;
+};
+
+const emptyNewIngredient = (): NewIngredientState => ({
+  name: "",
+  unit: "lb",
+  quantityOnHand: "0",
+  reorderPoint: "5",
+  supplier: "",
 });
 
 export default function MenuPage() {
   const {
     menuItems,
     orders,
+    inventory,
+    menuRecipes,
     toggleAvailability,
     updateMenuItem,
     deleteMenuItem,
     addMenuItem,
+    addInventoryItem,
   } = useMise();
   const { showToast } = useToast();
   const [editItem, setEditItem] = useState<MenuItem | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState<FormState>(emptyForm());
+  const [creatingIngredient, setCreatingIngredient] = useState(false);
+  const [newIngredient, setNewIngredient] = useState(emptyNewIngredient());
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [availabilityFilter, setAvailabilityFilter] = useState("all");
 
   const conflictItems = unavailableItemsInOpenOrders(orders, menuItems);
+
+  const getStockIssue = (menuItemId: string) => {
+    const recipes = getRecipesForMenuItem(menuItemId, menuRecipes);
+    for (const recipe of recipes) {
+      const inv = inventory.find((i) => i.id === recipe.inventoryItemId);
+      if (!inv) continue;
+      const status = getInventoryStatus(inv);
+      if (status !== "ok") return { inv, status };
+    }
+    return null;
+  };
 
   const filteredItems = useMemo(() => {
     return menuItems.filter((item) => {
@@ -74,7 +115,37 @@ export default function MenuPage() {
     });
   }, [menuItems, search, categoryFilter, availabilityFilter]);
 
+  const recipeFromForm = () => {
+    const qty = parseFloat(form.ingredientQty);
+    if (!qty || qty <= 0) return null;
+
+    if (creatingIngredient) {
+      const name = newIngredient.name.trim();
+      if (!name) return null;
+      const id = addInventoryItem({
+        name,
+        unit: newIngredient.unit,
+        quantityOnHand: parseFloat(newIngredient.quantityOnHand) || 0,
+        reorderPoint: parseFloat(newIngredient.reorderPoint) || 0,
+        reorderQuantity: parseFloat(newIngredient.reorderPoint) || 0,
+        supplier: newIngredient.supplier.trim() || "—",
+      });
+      return { inventoryItemId: id, quantity: qty };
+    }
+
+    if (!form.ingredientId) return null;
+    return { inventoryItemId: form.ingredientId, quantity: qty };
+  };
+
+  const resetIngredientForm = () => {
+    setCreatingIngredient(false);
+    setNewIngredient(emptyNewIngredient());
+  };
+
   const openEdit = (item: MenuItem) => {
+    const recipes = getRecipesForMenuItem(item.id, menuRecipes);
+    const recipe = recipes[0];
+    resetIngredientForm();
     setEditItem(item);
     setForm({
       name: item.name,
@@ -82,10 +153,13 @@ export default function MenuPage() {
       price: String(item.price),
       description: item.description,
       available: item.available,
+      ingredientId: recipe?.inventoryItemId ?? "",
+      ingredientQty: recipe ? String(recipe.quantity) : "",
     });
   };
 
   const openAdd = () => {
+    resetIngredientForm();
     setShowAdd(true);
     setForm(emptyForm());
   };
@@ -94,29 +168,37 @@ export default function MenuPage() {
     setEditItem(null);
     setShowAdd(false);
     setForm(emptyForm());
+    resetIngredientForm();
   };
 
   const handleSaveEdit = () => {
     if (!editItem) return;
-    updateMenuItem(editItem.id, {
-      name: form.name,
-      category: form.category,
-      price: parseFloat(form.price) || 0,
-      description: form.description,
-      available: form.available,
-    });
+    updateMenuItem(
+      editItem.id,
+      {
+        name: form.name,
+        category: form.category,
+        price: parseFloat(form.price) || 0,
+        description: form.description,
+        available: form.available,
+      },
+      recipeFromForm()
+    );
     closeModal();
     showToast("Menu item updated");
   };
 
   const handleAdd = () => {
-    addMenuItem({
-      name: form.name,
-      category: form.category,
-      price: parseFloat(form.price) || 0,
-      description: form.description,
-      available: form.available,
-    });
+    addMenuItem(
+      {
+        name: form.name,
+        category: form.category,
+        price: parseFloat(form.price) || 0,
+        description: form.description,
+        available: form.available,
+      },
+      recipeFromForm()
+    );
     closeModal();
     showToast("Menu item added");
   };
@@ -192,6 +274,154 @@ export default function MenuPage() {
           rows={3}
         />
       </div>
+      <div className="border-t border-gray-200 pt-4">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <p className="text-sm font-medium text-gray-700">
+            Ingredient (optional)
+          </p>
+          {!creatingIngredient ? (
+            <button
+              type="button"
+              onClick={() => {
+                setCreatingIngredient(true);
+                setForm({ ...form, ingredientId: "" });
+              }}
+              className="text-sm font-medium text-blue-600 hover:text-blue-800"
+            >
+              + New ingredient
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={resetIngredientForm}
+              className="text-sm font-medium text-gray-600 hover:text-gray-800"
+            >
+              Use existing
+            </button>
+          )}
+        </div>
+        {creatingIngredient ? (
+          <div className="space-y-4 rounded-lg border border-gray-200 bg-gray-50 p-4">
+            <div>
+              <label className="block text-sm text-gray-600">Name</label>
+              <input
+                value={newIngredient.name}
+                onChange={(e) =>
+                  setNewIngredient({ ...newIngredient, name: e.target.value })
+                }
+                className={inputClass}
+                placeholder="e.g. Fresh basil"
+              />
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="block text-sm text-gray-600">Unit</label>
+                <select
+                  value={newIngredient.unit}
+                  onChange={(e) =>
+                    setNewIngredient({ ...newIngredient, unit: e.target.value })
+                  }
+                  className={selectClass}
+                >
+                  {INVENTORY_UNITS.map((unit) => (
+                    <option key={unit} value={unit}>
+                      {unit}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm text-gray-600">On hand</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={newIngredient.quantityOnHand}
+                  onChange={(e) =>
+                    setNewIngredient({
+                      ...newIngredient,
+                      quantityOnHand: e.target.value,
+                    })
+                  }
+                  className={inputClass}
+                />
+              </div>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="block text-sm text-gray-600">
+                  Reorder at
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={newIngredient.reorderPoint}
+                  onChange={(e) =>
+                    setNewIngredient({
+                      ...newIngredient,
+                      reorderPoint: e.target.value,
+                    })
+                  }
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className="block text-sm text-gray-600">Supplier</label>
+                <input
+                  value={newIngredient.supplier}
+                  onChange={(e) =>
+                    setNewIngredient({
+                      ...newIngredient,
+                      supplier: e.target.value,
+                    })
+                  }
+                  className={inputClass}
+                  placeholder="Optional"
+                />
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div>
+            <label className="block text-sm text-gray-600">Inventory item</label>
+            <select
+              value={form.ingredientId}
+              onChange={(e) =>
+                setForm({ ...form, ingredientId: e.target.value })
+              }
+              className={selectClass}
+            >
+              <option value="">None</option>
+              {inventory.map((inv) => (
+                <option key={inv.id} value={inv.id}>
+                  {inv.name} ({inv.unit})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        <div className="mt-4">
+          <label className="block text-sm text-gray-600">
+            Quantity per serving
+          </label>
+          <input
+            type="number"
+            step="0.01"
+            min="0"
+            value={form.ingredientQty}
+            onChange={(e) =>
+              setForm({ ...form, ingredientQty: e.target.value })
+            }
+            className={inputClass}
+            placeholder="e.g. 0.5"
+            disabled={
+              !creatingIngredient &&
+              !form.ingredientId
+            }
+          />
+        </div>
+      </div>
     </div>
   );
 
@@ -212,7 +442,7 @@ export default function MenuPage() {
       {conflictItems.length > 0 && (
         <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
           <div className="text-sm font-medium text-amber-900">
-            Unavailable items on open orders
+            Unavailable items on open checks
           </div>
           <ul className="mt-2 space-y-1 text-sm text-amber-800">
             {conflictItems.map((item) => (
@@ -302,13 +532,47 @@ export default function MenuPage() {
                           )}
                           {conflictItems.some((c) => c.id === item.id) && (
                             <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
-                              On open order
+                              On open check
                             </span>
                           )}
+                          {(() => {
+                            const stock = getStockIssue(item.id);
+                            if (!stock) return null;
+                            return (
+                              <span
+                                className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
+                                  stock.status === "out"
+                                    ? "bg-red-100 text-red-800"
+                                    : "bg-amber-100 text-amber-800"
+                                }`}
+                              >
+                                {stock.status === "out"
+                                  ? "Out of stock"
+                                  : "Low stock"}
+                              </span>
+                            );
+                          })()}
                         </div>
                         <p className="mt-1 text-sm text-gray-600">
                           {item.description}
                         </p>
+                        {(() => {
+                          const recipes = getRecipesForMenuItem(
+                            item.id,
+                            menuRecipes
+                          );
+                          if (recipes.length === 0) return null;
+                          return (
+                            <p className="mt-1 text-xs text-gray-500">
+                              Uses:{" "}
+                              {recipes
+                                .map((r: MenuRecipe) =>
+                                  formatRecipeLabel(r, inventory)
+                                )
+                                .join(", ")}
+                            </p>
+                          );
+                        })()}
                       </div>
                       <label className="flex items-center gap-2 text-sm text-gray-700">
                         <input
