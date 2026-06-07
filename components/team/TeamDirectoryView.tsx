@@ -16,7 +16,7 @@ export default function TeamDirectoryView() {
     <div className={`${cardClass} overflow-x-auto`}>
       <h2 className={`${sectionTitleClass} mb-4`}>Team directory</h2>
       <p className="mb-4 text-sm text-gray-500">
-        Same people as roster — hourly rates used for labor costs
+        Same people as the schedule — hourly rates used for labor costs
       </p>
       <table className={tableClass}>
         <thead>

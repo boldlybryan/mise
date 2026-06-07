@@ -119,7 +119,7 @@ export default function LaborView() {
       {overTarget && (
         <div className="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
           Labor is {laborPct.toFixed(0)}% of projected revenue — above your{" "}
-          {LABOR_TARGET_PERCENT}% target. Review roster or reduce hours on high-cost
+          {LABOR_TARGET_PERCENT}% target. Review the schedule or reduce hours on high-cost
           days.
         </div>
       )}

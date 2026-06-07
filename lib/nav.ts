@@ -19,7 +19,7 @@ export const sectionNav = {
   ],
   team: [
     { href: "/team", label: "Directory" },
-    { href: "/team/roster", label: "Roster" },
+    { href: "/team/schedule", label: "Schedule" },
     { href: "/team/labor", label: "Labor" },
   ],
   settings: [

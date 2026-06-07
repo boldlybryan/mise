@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
 
-export default function RosterPage() {
-  redirect("/team/roster");
+export default function RosterRedirectPage() {
+  redirect("/team/schedule");
 }

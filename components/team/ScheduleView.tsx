@@ -35,7 +35,7 @@ function getDayWarnings(shifts: Shift[], staff: { id: string; role: string }[], 
   return warnings;
 }
 
-export default function RosterView() {
+export default function ScheduleView() {
   const { staff, shifts, updateShift, removeShift, addShift } = useMise();
   const { showToast } = useToast();
   const [editShift, setEditShift] = useState<Shift | null>(null);

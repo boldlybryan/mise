@@ -109,7 +109,7 @@ export default function DashboardPage() {
     alerts.push({
       id: `no-manager-${day}`,
       message: `No manager scheduled on ${DAY_LABELS[day as keyof typeof DAY_LABELS]}`,
-      href: "/team/roster",
+      href: "/team/schedule",
       severity: "info",
     });
   });
@@ -243,7 +243,7 @@ export default function DashboardPage() {
           <div className="grid gap-3 sm:grid-cols-2">
             {[
               { href: "/orders", label: "Open new check", desc: "Start a guest check" },
-              { href: "/team/roster", label: "Edit roster", desc: "Manage this week's shifts" },
+              { href: "/team/schedule", label: "Edit schedule", desc: "Manage this week's shifts" },
               { href: "/team/labor", label: "Review labor", desc: "Check costs vs. target" },
               { href: "/menu", label: "Update menu", desc: "Toggle availability" },
               { href: "/menu/items", label: "Edit menu items", desc: "Prices, recipes, categories" },
